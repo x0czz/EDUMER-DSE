@@ -47,7 +47,7 @@ n_ola1 <- sum(d$ola == 1); n_ola2 <- sum(d$ola == 2)
 #   x_m   = media del estudiante - media general
 # Modelo contextual (x_gmc + x_m): x_gmc = within; x_m = contextual (between − within)
 # Modelo within-between (x_cwc + x_m): x_m = between puro
-xs <- c("merit_esc", "notas", "univ", "merit_soc", "privilegio", "pref_merit", "pref_nomerit")
+xs <- c("p2_3", "notas", "univ", "merit_soc", "privilegio", "pref_merit", "pref_nomerit")
 ctrl <- c("ola2", "mujer_otro", "extranjero", "cohorte_media")
 dm <- na.omit(d[, c("p1_9_ord", xs, ctrl, "id_estudiante")])
 for (x in xs) {
@@ -87,7 +87,7 @@ r2m <- vf / (vf + vu + vr); r2c <- (vf + vu) / (vf + vu + vr)
 # ---- Hipótesis: un efecto within y uno contextual por predictor ----
 hip0 <- tibble::tribble(
   ~cod,  ~var,           ~nombre,                          ~esperado,
-  "H1",  "merit_esc",    "Meritocracia escolar percibida", "+",
+  "H1",  "p2_3",         "Meritocracia escolar percibida", "+",
   "H2",  "notas",        "Promedio de notas",              "+",
   "H3",  "univ",         "Expectativa universitaria",      "+",
   "H4",  "ola2",         "Segunda ola (trayectoria)",      "±",

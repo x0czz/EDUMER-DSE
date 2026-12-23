@@ -9,6 +9,8 @@ project:
     - assets/favicon-2025-20251031.svg
     - poster/poster.html
     - poster/poster.pdf
+    - procedimiento_resin_estudiantes_adultos.html
+    - procedimiento_resin_estudiantes_adultos.pdf
 
 csl: refs/apa.csl
 bibliography: refs/referencias.bib

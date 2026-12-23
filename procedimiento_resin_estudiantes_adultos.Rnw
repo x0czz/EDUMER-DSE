@@ -1,0 +1,560 @@
+\documentclass[11pt,a4paper]{article}
+\usepackage[utf8]{inputenc}
+\usepackage[T1]{fontenc}
+\usepackage{lmodern}
+\usepackage[spanish,es-tabla,es-noshorthands]{babel}
+\usepackage[margin=2.5cm]{geometry}
+\usepackage{booktabs}
+\usepackage{array}
+\usepackage{float}
+\floatplacement{table}{H}
+\usepackage{microtype}
+\usepackage[hidelinks]{hyperref}
+\setlength{\parskip}{0.5em}
+\setlength{\parindent}{0pt}
+
+\title{Redes de respuestas a ítems (ResIN)\\ para los factores de creencias meritocráticas\\ \large Estudiantes (EDUMER) y adultos (EDUMERCO): procedimiento, salidas e interpretación}
+\author{Nicolás Outerbridge}
+\date{\today}
+
+\begin{document}
+
+<<configuracion, include=FALSE>>=
+knitr::opts_chunk$set(message = FALSE, warning = FALSE, fig.pos = "H")
+options(OutDec = ",", width = 80)
+suppressPackageStartupMessages(library(tidyverse))
+f1 <- function(x) format(round(x, 1), nsmall = 1)
+f2 <- function(x) format(round(x, 2), nsmall = 2)
+miles <- function(x) format(x, big.mark = ".")
+menos <- function(x) sub("^-", "\\\\textminus ", f2(x))
+@
+
+\maketitle
+
+\section{Objetivo}
+
+Este documento describe cómo se estimaron las redes de respuestas a ítems (ResIN, por \emph{Response Item Networks}) para los cuatro factores de la escala de creencias meritocráticas, y compara las redes de estudiantes con las de adultos. Cada factor se mide con dos ítems, y la red muestra qué respuestas tienden a elegirse juntas. Se presenta el código de cada paso, las redes que resultan y su interpretación. Al final, dos secciones de una página muestran, para los dos factores que combinan esfuerzo y talento, las redes de ambas muestras junto con los patrones de respuesta más comunes.
+
+\section{Datos}
+
+Se usan dos encuestas que incluyen los mismos ocho ítems:
+
+\begin{itemize}
+\item \textbf{Estudiantes:} cuestionario de estudiantes de la segunda ola del panel EDUMER (objeto \texttt{db\_students\_w02}).
+\item \textbf{Adultos:} encuesta EDUMERCO (objeto \texttt{data} del archivo \texttt{completas-280125.RData}).
+\end{itemize}
+
+<<cargar-datos>>=
+load("input/db_proc_students_w02.RData")   # crea el objeto db_students_w02
+
+load("input/completas-280125.RData")       # crea el objeto data
+edumerco <- data
+rm(data)
+@
+
+Los ítems se responden en una escala de cuatro niveles: muy en desacuerdo, en desacuerdo, de acuerdo y muy de acuerdo, abreviados como $--$, $-$, $+$ y $++$. La Tabla~\ref{tab:items} presenta los ítems y sus nombres en cada base, con el enunciado del cuestionario de estudiantes. En EDUMERCO, el ítem sobre contactos dice ``les va \emph{mucho} mejor''; los demás tienen la misma redacción.
+
+\begin{table}[H]
+\centering
+\caption{Ítems de cada factor}
+\label{tab:items}
+\small
+\begin{tabular}{>{\raggedright\arraybackslash}p{3cm} l l l >{\raggedright\arraybackslash}p{5.6cm}}
+\toprule
+Factor & EDUMER & EDUMERCO & Nombre & Enunciado \\
+\midrule
+Percepción de meritocracia & \texttt{p1\_1\_o2} & \texttt{merit\_01} & Esfuerzo & \Sexpr{attr(db_students_w02$p1_1_o2, "label")} \\
+ & \texttt{p1\_2\_o2} & \texttt{merit\_02} & Talento & \Sexpr{attr(db_students_w02$p1_2_o2, "label")} \\
+\addlinespace
+Percepción de privilegio & \texttt{p1\_3\_o2} & \texttt{merit\_03} & Padres ricos & \Sexpr{attr(db_students_w02$p1_3_o2, "label")} \\
+ & \texttt{p1\_4\_o2} & \texttt{merit\_04} & Contactos & \Sexpr{attr(db_students_w02$p1_4_o2, "label")} \\
+\addlinespace
+Preferencia meritocrática & \texttt{p1\_5\_o2} & \texttt{merit\_05} & Esfuerzo & \Sexpr{attr(db_students_w02$p1_5_o2, "label")} \\
+ & \texttt{p1\_6\_o2} & \texttt{merit\_06} & Talento & \Sexpr{attr(db_students_w02$p1_6_o2, "label")} \\
+\addlinespace
+Aceptación del privilegio & \texttt{p1\_7\_o2} & \texttt{merit\_07} & Padres ricos & \Sexpr{attr(db_students_w02$p1_7_o2, "label")} \\
+ & \texttt{p1\_8\_o2} & \texttt{merit\_08} & Contactos & \Sexpr{attr(db_students_w02$p1_8_o2, "label")} \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsection{Preparación de los datos}
+
+Para cada factor y cada muestra se arma un data frame con sus dos ítems. El \texttt{filter()} deja solo a las personas que respondieron entre 1 y 4 en \emph{ambos} ítems y elimina la fila completa de las demás: en EDUMER, los códigos 88 y 99 y los vacíos; en EDUMERCO, los códigos 5 (``no sé''), 6 (``preferiría no responder'') y los vacíos. Luego, \texttt{factor()} pone a los niveles los nombres que tendrán los nodos de la red.
+
+<<niveles>>=
+niveles <- c("--", "-", "+", "++")
+@
+
+Estudiantes:
+
+<<preparacion-estudiantes>>=
+est_percepcion_meritocracia <- db_students_w02 %>%
+  select(Esfuerzo = p1_1_o2, Talento = p1_2_o2) %>%
+  filter(Esfuerzo %in% 1:4, Talento %in% 1:4) %>%
+  mutate(Esfuerzo = factor(as.numeric(Esfuerzo), levels = 1:4, labels = niveles),
+         Talento  = factor(as.numeric(Talento),  levels = 1:4, labels = niveles))
+
+est_percepcion_privilegio <- db_students_w02 %>%
+  select(`Padres ricos` = p1_3_o2, Contactos = p1_4_o2) %>%
+  filter(`Padres ricos` %in% 1:4, Contactos %in% 1:4) %>%
+  mutate(`Padres ricos` = factor(as.numeric(`Padres ricos`), levels = 1:4, labels = niveles),
+         Contactos      = factor(as.numeric(Contactos),      levels = 1:4, labels = niveles))
+
+est_preferencia_meritocratica <- db_students_w02 %>%
+  select(Esfuerzo = p1_5_o2, Talento = p1_6_o2) %>%
+  filter(Esfuerzo %in% 1:4, Talento %in% 1:4) %>%
+  mutate(Esfuerzo = factor(as.numeric(Esfuerzo), levels = 1:4, labels = niveles),
+         Talento  = factor(as.numeric(Talento),  levels = 1:4, labels = niveles))
+
+est_aceptacion_privilegio <- db_students_w02 %>%
+  select(`Padres ricos` = p1_7_o2, Contactos = p1_8_o2) %>%
+  filter(`Padres ricos` %in% 1:4, Contactos %in% 1:4) %>%
+  mutate(`Padres ricos` = factor(as.numeric(`Padres ricos`), levels = 1:4, labels = niveles),
+         Contactos      = factor(as.numeric(Contactos),      levels = 1:4, labels = niveles))
+@
+
+Adultos:
+
+<<preparacion-adultos>>=
+adu_percepcion_meritocracia <- edumerco %>%
+  select(Esfuerzo = merit_01, Talento = merit_02) %>%
+  filter(Esfuerzo %in% 1:4, Talento %in% 1:4) %>%
+  mutate(Esfuerzo = factor(as.numeric(Esfuerzo), levels = 1:4, labels = niveles),
+         Talento  = factor(as.numeric(Talento),  levels = 1:4, labels = niveles))
+
+adu_percepcion_privilegio <- edumerco %>%
+  select(`Padres ricos` = merit_03, Contactos = merit_04) %>%
+  filter(`Padres ricos` %in% 1:4, Contactos %in% 1:4) %>%
+  mutate(`Padres ricos` = factor(as.numeric(`Padres ricos`), levels = 1:4, labels = niveles),
+         Contactos      = factor(as.numeric(Contactos),      levels = 1:4, labels = niveles))
+
+adu_preferencia_meritocratica <- edumerco %>%
+  select(Esfuerzo = merit_05, Talento = merit_06) %>%
+  filter(Esfuerzo %in% 1:4, Talento %in% 1:4) %>%
+  mutate(Esfuerzo = factor(as.numeric(Esfuerzo), levels = 1:4, labels = niveles),
+         Talento  = factor(as.numeric(Talento),  levels = 1:4, labels = niveles))
+
+adu_aceptacion_privilegio <- edumerco %>%
+  select(`Padres ricos` = merit_07, Contactos = merit_08) %>%
+  filter(`Padres ricos` %in% 1:4, Contactos %in% 1:4) %>%
+  mutate(`Padres ricos` = factor(as.numeric(`Padres ricos`), levels = 1:4, labels = niveles),
+         Contactos      = factor(as.numeric(Contactos),      levels = 1:4, labels = niveles))
+@
+
+<<n-casos, include=FALSE>>=
+n_est <- c(nrow(est_percepcion_meritocracia), nrow(est_percepcion_privilegio),
+           nrow(est_preferencia_meritocratica), nrow(est_aceptacion_privilegio))
+n_adu <- c(nrow(adu_percepcion_meritocracia), nrow(adu_percepcion_privilegio),
+           nrow(adu_preferencia_meritocratica), nrow(adu_aceptacion_privilegio))
+@
+
+Como cada factor tiene su propio data frame, alguien excluido de un factor puede seguir en los otros. Las redes de estudiantes usan entre \Sexpr{min(n_est)} y \Sexpr{max(n_est)} casos, y las de adultos, entre \Sexpr{miles(min(n_adu))} y \Sexpr{miles(max(n_adu))}.
+
+\section{Procedimiento}
+
+ResIN trata cada opción de respuesta como un nodo de una red y une las respuestas que tienden a elegirse juntas. La función \texttt{ResIN()} hace los siguientes pasos:
+
+\begin{enumerate}
+\item \textbf{Respuestas como nodos.} Cada opción de cada ítem se convierte en una variable indicadora, que vale 1 si la persona eligió esa opción y 0 si no. Con dos ítems de cuatro opciones, cada red tiene ocho nodos.
+\item \textbf{Correlaciones.} Se calcula la correlación tetracórica entre todos los pares de indicadores, con la función \texttt{tetrachoric} del paquete \texttt{psych} y una corrección de 0,5 para las celdas sin casos. Su valor es el peso de la conexión entre las dos respuestas.
+\item \textbf{Sin conexiones dentro de un mismo ítem.} Las correlaciones entre opciones de un mismo ítem se fijan en cero, porque nadie puede elegir dos respuestas de la misma pregunta.
+\item \textbf{Solo asociaciones positivas.} Las correlaciones negativas también se fijan en cero. La red conserva solo los pares de respuestas que se eligen juntas con más frecuencia de la esperada si fueran independientes.
+\item \textbf{Ubicación de los nodos.} Las posiciones se calculan con el algoritmo de Fruchterman y Reingold, del paquete \texttt{igraph}: los nodos conectados se atraen, con más fuerza mientras mayor es la correlación, y todos se repelen entre sí. Parte de posiciones al azar, por lo que se fija una semilla.
+\item \textbf{Rotación y orientación.} Las coordenadas se rotan con un análisis de componentes principales. Si el nodo de anclaje queda a la derecha, el eje x se invierte; esto no cambia las distancias.
+\end{enumerate}
+
+Cada estimación usa los mismos argumentos:
+
+\begin{description}
+\item[\texttt{left\_anchor}] Nodo de anclaje: el desacuerdo fuerte con el primer ítem, que queda a la izquierda. El nombre de cada nodo combina el ítem y la respuesta, separados por un guion bajo (por ejemplo, \texttt{"Esfuerzo\_--"}).
+\item[\texttt{cor\_method = "polychoric"}] Como los indicadores son binarios, en la práctica es la correlación tetracórica.
+\item[\texttt{remove\_negative = TRUE}] Elimina las correlaciones negativas.
+\item[\texttt{plot\_ggplot = FALSE}] No muestra el gráfico automático de ResIN; las figuras se construyen aparte.
+\item[\texttt{seed = 22}] Semilla para el punto de partida del algoritmo de ubicación.
+\end{description}
+
+\subsection{Del objeto ResIN al gráfico}
+
+La función entrega, entre otros, dos resultados: \texttt{ResIN\_nodeframe}, con una fila por respuesta y sus coordenadas (\texttt{x}, \texttt{y}), y \texttt{ResIN\_edgelist}, con una fila por conexión, su correlación (\texttt{weight}) y las coordenadas de sus dos extremos (\texttt{from.x}, \texttt{from.y}, \texttt{to.x}, \texttt{to.y}). Las figuras no recalculan nada: dibujan esas dos tablas con \texttt{ggplot2}. Este es el código para la red de percepción de meritocracia de los estudiantes, que se estima en la sección siguiente:
+
+<<paquete>>=
+library(ResIN)
+@
+
+<<ejemplo-grafico, eval=FALSE>>=
+nodos <- red_est_percepcion_meritocracia$ResIN_nodeframe
+# "Esfuerzo_++" -> "Esfuerzo ++"
+nodos$etiqueta <- sub("_", " ", nodos$node_names)
+# "Esfuerzo_++" -> "++"
+nodos$nivel <- factor(sub(".*_", "", nodos$node_names), levels = niveles)
+
+ggplot() +
+  # líneas: de (from.x, from.y) a (to.x, to.y); grosor = correlación
+  geom_segment(data = red_est_percepcion_meritocracia$ResIN_edgelist,
+               aes(x = from.x, y = from.y, xend = to.x, yend = to.y,
+                   linewidth = weight),
+               color = "grey75") +
+  # puntos: en (x, y) de cada respuesta; relleno = nivel
+  geom_point(data = nodos, aes(x = x, y = y, fill = nivel),
+             shape = 21, size = 9, stroke = 0.9, color = "black") +
+  # etiquetas que no se superponen
+  ggrepel::geom_text_repel(data = nodos, aes(x = x, y = y, label = etiqueta),
+                           size = 4, point.size = 10, box.padding = 0.3,
+                           nudge_y = 0.12, min.segment.length = Inf, seed = 22,
+                           bg.color = "white", bg.r = 0.2) +
+  scale_fill_manual(values = c("--" = "grey10", "-" = "grey35",
+                               "+" = "grey82", "++" = "white")) +
+  scale_linewidth(range = c(0.3, 2.5), limits = c(0, 1)) +
+  labs(title = "Estudiantes", x = "Eje x", y = "Eje y") +
+  theme_classic(base_size = 13) +
+  theme(legend.position = "none",
+        axis.text = element_blank(), axis.ticks = element_blank())
+@
+
+Las demás redes usan el mismo código, cambiando el objeto. Las coordenadas no tienen unidades: lo que importa es la distancia relativa entre nodos, por eso los ejes no muestran números.
+
+<<funciones-internas, include=FALSE>>=
+graficar <- function(red, titulo, n) {
+  nodos <- red$ResIN_nodeframe
+  nodos$etiqueta <- sub("_", " ", nodos$node_names)
+  nodos$nivel <- factor(sub(".*_", "", nodos$node_names), levels = niveles)
+  ggplot() +
+    geom_segment(data = red$ResIN_edgelist,
+                 aes(x = from.x, y = from.y, xend = to.x, yend = to.y, linewidth = weight),
+                 color = "grey75") +
+    geom_point(data = nodos, aes(x = x, y = y, fill = nivel),
+               shape = 21, size = 9, stroke = 0.9, color = "black") +
+    ggrepel::geom_text_repel(data = nodos, aes(x = x, y = y, label = etiqueta),
+                             size = 4, point.size = 10, box.padding = 0.3, nudge_y = 0.12,
+                             min.segment.length = Inf, max.overlaps = Inf, seed = 22,
+                             color = "black", bg.color = "white", bg.r = 0.2) +
+    scale_fill_manual(values = c("--" = "grey10", "-" = "grey35", "+" = "grey82", "++" = "white")) +
+    scale_linewidth(range = c(0.3, 2.5), limits = c(0, 1)) +
+    scale_x_continuous(expand = expansion(mult = 0.17)) +
+    scale_y_continuous(expand = expansion(mult = 0.15)) +
+    labs(title = paste0(titulo, " (n = ", miles(n), ")"), x = "Eje x", y = "Eje y") +
+    theme_classic(base_size = 13) +
+    theme(legend.position = "none", axis.text = element_blank(), axis.ticks = element_blank(),
+          plot.title = element_text(hjust = 0.5))
+}
+dos_redes <- function(red_est, n_est, red_adu, n_adu) {
+  patchwork::wrap_plots(graficar(red_est, "Estudiantes", n_est),
+                        graficar(red_adu, "Adultos", n_adu), ncol = 2)
+}
+# Resumen de una red: conexiones, conexiones de mismo nivel, peso máximo entre niveles distintos
+# y medidas de cercanía entre las respuestas de ambos ítems
+resumir <- function(red, d) {
+  e <- red$ResIN_edgelist
+  mismo <- sub(".*_", "", e$from) == sub(".*_", "", e$to)
+  nf <- red$ResIN_nodeframe
+  a <- nf[match(paste0(names(d)[1], "_", niveles), nf$node_names), ]
+  b <- nf[match(paste0(names(d)[2], "_", niveles), nf$node_names), ]
+  dist <- sqrt(outer(a$x, b$x, "-")^2 + outer(a$y, b$y, "-")^2)
+  list(aristas = nrow(e), mismo = sum(mismo),
+       min_mismo = if (any(mismo)) min(e$weight[mismo]) else NA,
+       max_mismo = if (any(mismo)) max(e$weight[mismo]) else NA,
+       max_distinto = if (any(!mismo)) max(e$weight[!mismo]) else 0,
+       vecino = sum(apply(dist, 1, which.min) == 1:4),
+       razon = mean(diag(dist)) / mean(dist))
+}
+peso <- function(red, a, b) {
+  e <- red$ResIN_edgelist
+  w <- e$weight[(e$from == a & e$to == b) | (e$from == b & e$to == a)]
+  if (length(w) == 0) 0 else w
+}
+acuerdo <- function(x) f1(100 * mean(x %in% c("+", "++")))
+mismo_nivel <- function(d) f1(100 * mean(as.integer(d[[1]]) == as.integer(d[[2]])))
+@
+
+\section{Estimaciones e interpretación}
+
+Para cada factor se estima una red por muestra. La interpretación se basa en tres lecturas: qué respuestas se conectan, si las conexiones unen el mismo nivel en ambos ítems (por ejemplo, ``Esfuerzo $+$'' con ``Talento $+$''), y cuál es el nodo más cercano a cada respuesta del primer ítem.
+
+\subsection{Percepción de meritocracia}
+
+Dos ítems sobre si, en Chile, las personas son recompensadas por su esfuerzo y por su inteligencia y habilidad.
+
+<<estimacion-percepcion-meritocracia>>=
+red_est_percepcion_meritocracia <- ResIN(
+  est_percepcion_meritocracia,
+  left_anchor     = "Esfuerzo_--",
+  cor_method      = "polychoric",
+  remove_negative = TRUE,
+  plot_ggplot     = FALSE,
+  seed            = 22
+)
+
+red_adu_percepcion_meritocracia <- ResIN(
+  adu_percepcion_meritocracia,
+  left_anchor     = "Esfuerzo_--",
+  cor_method      = "polychoric",
+  remove_negative = TRUE,
+  plot_ggplot     = FALSE,
+  seed            = 22
+)
+@
+
+<<figura-percepcion-meritocracia, echo=FALSE, fig.width=14, fig.height=5.6, out.width="\\linewidth", fig.align="center", fig.cap="Redes ResIN de la percepción de meritocracia. El grosor de cada línea es proporcional a la correlación tetracórica entre las dos respuestas.">>=
+dos_redes(red_est_percepcion_meritocracia, nrow(est_percepcion_meritocracia),
+          red_adu_percepcion_meritocracia, nrow(adu_percepcion_meritocracia))
+@
+
+<<resumen-pm, include=FALSE>>=
+r_est_pm <- resumir(red_est_percepcion_meritocracia, est_percepcion_meritocracia)
+r_adu_pm <- resumir(red_adu_percepcion_meritocracia, adu_percepcion_meritocracia)
+@
+
+\textbf{Interpretación.} Estudiantes y adultos juzgan en conjunto el esfuerzo y el talento. La mayoría de las conexiones une el mismo nivel de los dos ítems (\Sexpr{r_est_pm$mismo} de \Sexpr{r_est_pm$aristas} en los estudiantes y \Sexpr{r_adu_pm$mismo} de \Sexpr{r_adu_pm$aristas} en los adultos), y el nodo más cercano a cada respuesta sobre el esfuerzo es la misma respuesta sobre el talento en \Sexpr{r_est_pm$vecino} de 4 casos en los estudiantes y en \Sexpr{r_adu_pm$vecino} de 4 en los adultos. Quien cree que Chile premia el esfuerzo tiende a creer que premia el talento. La estructura se repite, pero el nivel de acuerdo no: el \Sexpr{acuerdo(est_percepcion_meritocracia$Esfuerzo)} \% de los estudiantes cree que en Chile se recompensa el esfuerzo, frente al \Sexpr{acuerdo(adu_percepcion_meritocracia$Esfuerzo)} \% de los adultos.
+
+\subsection{Percepción de privilegio}
+
+Dos ítems sobre si, en Chile, les va mejor a quienes tienen padres ricos y a quienes tienen buenos contactos.
+
+<<estimacion-percepcion-privilegio>>=
+red_est_percepcion_privilegio <- ResIN(
+  est_percepcion_privilegio,
+  left_anchor     = "Padres ricos_--",
+  cor_method      = "polychoric",
+  remove_negative = TRUE,
+  plot_ggplot     = FALSE,
+  seed            = 22
+)
+
+red_adu_percepcion_privilegio <- ResIN(
+  adu_percepcion_privilegio,
+  left_anchor     = "Padres ricos_--",
+  cor_method      = "polychoric",
+  remove_negative = TRUE,
+  plot_ggplot     = FALSE,
+  seed            = 22
+)
+@
+
+<<figura-percepcion-privilegio, echo=FALSE, fig.width=14, fig.height=5.6, out.width="\\linewidth", fig.align="center", fig.cap="Redes ResIN de la percepción de privilegio. El grosor de cada línea es proporcional a la correlación tetracórica entre las dos respuestas.">>=
+dos_redes(red_est_percepcion_privilegio, nrow(est_percepcion_privilegio),
+          red_adu_percepcion_privilegio, nrow(adu_percepcion_privilegio))
+@
+
+<<resumen-pp, include=FALSE>>=
+r_est_pp <- resumir(red_est_percepcion_privilegio, est_percepcion_privilegio)
+r_adu_pp <- resumir(red_adu_percepcion_privilegio, adu_percepcion_privilegio)
+@
+
+\textbf{Interpretación.} Los padres ricos y los contactos van juntos en ambas muestras. En los estudiantes, \Sexpr{r_est_pp$mismo} de \Sexpr{r_est_pp$aristas} conexiones unen el mismo nivel, y en los adultos, \Sexpr{r_adu_pp$mismo} de \Sexpr{r_adu_pp$aristas}; las conexiones entre niveles distintos son débiles (no superan \Sexpr{f2(r_est_pp$max_distinto)} y \Sexpr{f2(r_adu_pp$max_distinto)}, respectivamente). Ambos grupos evalúan el peso de las dos ventajas de forma coherente, aunque los adultos lo perciben más: el \Sexpr{acuerdo(adu_percepcion_privilegio$`Padres ricos`)} \% cree que en Chile les va mejor a quienes tienen padres ricos, frente al \Sexpr{acuerdo(est_percepcion_privilegio$`Padres ricos`)} \% de los estudiantes.
+
+\subsection{Preferencia meritocrática}
+
+Dos ítems sobre si quienes más se esfuerzan y quienes tienen más talento deberían obtener mayores recompensas.
+
+<<estimacion-preferencia-meritocratica>>=
+red_est_preferencia_meritocratica <- ResIN(
+  est_preferencia_meritocratica,
+  left_anchor     = "Esfuerzo_--",
+  cor_method      = "polychoric",
+  remove_negative = TRUE,
+  plot_ggplot     = FALSE,
+  seed            = 22
+)
+
+red_adu_preferencia_meritocratica <- ResIN(
+  adu_preferencia_meritocratica,
+  left_anchor     = "Esfuerzo_--",
+  cor_method      = "polychoric",
+  remove_negative = TRUE,
+  plot_ggplot     = FALSE,
+  seed            = 22
+)
+@
+
+<<figura-preferencia-meritocratica, echo=FALSE, fig.width=14, fig.height=5.6, out.width="\\linewidth", fig.align="center", fig.cap="Redes ResIN de la preferencia meritocrática. El grosor de cada línea es proporcional a la correlación tetracórica entre las dos respuestas.">>=
+dos_redes(red_est_preferencia_meritocratica, nrow(est_preferencia_meritocratica),
+          red_adu_preferencia_meritocratica, nrow(adu_preferencia_meritocratica))
+@
+
+<<resumen-prm, include=FALSE>>=
+r_est_prm <- resumir(red_est_preferencia_meritocratica, est_preferencia_meritocratica)
+r_adu_prm <- resumir(red_adu_preferencia_meritocratica, adu_preferencia_meritocratica)
+indicadores <- data.frame(esfuerzo = as.numeric(est_preferencia_meritocratica$Esfuerzo == "+"),
+                          talento  = as.numeric(est_preferencia_meritocratica$Talento == "+"))
+tetra_mas_mas <- psych::tetrachoric(indicadores, correct = 0.5)$rho[1, 2]
+pct_mas_menos <- function(d) f1(100 * mean(d$Talento[d$Esfuerzo == "+"] == "-"))
+@
+
+\textbf{Interpretación.} Aquí está la diferencia entre ambas muestras. Entre los estudiantes, solo \Sexpr{r_est_prm$mismo} de las \Sexpr{r_est_prm$aristas} conexiones unen el mismo nivel. ``Esfuerzo $+$'' no se conecta con ``Talento $+$'' (correlación de \Sexpr{menos(tetra_mas_mas)}), sino con ``Talento $-$'' (\Sexpr{f2(peso(red_est_preferencia_meritocratica, "Esfuerzo_+", "Talento_-"))}): el \Sexpr{pct_mas_menos(est_preferencia_meritocratica)} \% de los \Sexpr{sum(est_preferencia_meritocratica$Esfuerzo == "+")} estudiantes de acuerdo con premiar el esfuerzo rechaza premiar el talento. Solo los extremos se corresponden.
+
+Entre los adultos, \Sexpr{r_adu_prm$mismo} de las \Sexpr{r_adu_prm$aristas} conexiones unen el mismo nivel y \Sexpr{r_adu_prm$vecino} de 4 respuestas tienen como vecino más cercano la del mismo nivel, como en los otros factores. La conexión entre ``Esfuerzo $+$'' y ``Talento $-$'' también aparece, pero pesa \Sexpr{f2(peso(red_adu_preferencia_meritocratica, "Esfuerzo_+", "Talento_-"))}, frente a \Sexpr{f2(peso(red_adu_preferencia_meritocratica, "Esfuerzo_+", "Talento_+"))} la que une ``Esfuerzo $+$'' con ``Talento $+$''; el \Sexpr{pct_mas_menos(adu_preferencia_meritocratica)} \% de los \Sexpr{miles(sum(adu_preferencia_meritocratica$Esfuerzo == "+"))} adultos de acuerdo con premiar el esfuerzo rechaza premiar el talento. Los estudiantes separan el esfuerzo del talento; los adultos, mucho menos.
+
+\subsection{Aceptación del privilegio}
+
+Dos ítems sobre si está bien que les vaya bien a quienes tienen padres ricos y a quienes tienen buenos contactos.
+
+<<estimacion-aceptacion-privilegio>>=
+red_est_aceptacion_privilegio <- ResIN(
+  est_aceptacion_privilegio,
+  left_anchor     = "Padres ricos_--",
+  cor_method      = "polychoric",
+  remove_negative = TRUE,
+  plot_ggplot     = FALSE,
+  seed            = 22
+)
+
+red_adu_aceptacion_privilegio <- ResIN(
+  adu_aceptacion_privilegio,
+  left_anchor     = "Padres ricos_--",
+  cor_method      = "polychoric",
+  remove_negative = TRUE,
+  plot_ggplot     = FALSE,
+  seed            = 22
+)
+@
+
+<<figura-aceptacion-privilegio, echo=FALSE, fig.width=14, fig.height=5.6, out.width="\\linewidth", fig.align="center", fig.cap="Redes ResIN de la aceptación del privilegio. El grosor de cada línea es proporcional a la correlación tetracórica entre las dos respuestas.">>=
+dos_redes(red_est_aceptacion_privilegio, nrow(est_aceptacion_privilegio),
+          red_adu_aceptacion_privilegio, nrow(adu_aceptacion_privilegio))
+@
+
+<<resumen-ap, include=FALSE>>=
+r_est_ap <- resumir(red_est_aceptacion_privilegio, est_aceptacion_privilegio)
+r_adu_ap <- resumir(red_adu_aceptacion_privilegio, adu_aceptacion_privilegio)
+@
+
+\textbf{Interpretación.} Es el patrón más nítido de la escala. Las \Sexpr{r_est_ap$aristas} conexiones de la red de los estudiantes y las \Sexpr{r_adu_ap$aristas} de la de los adultos unen respuestas equivalentes\Sexpr{if (r_est_ap$mismo == r_est_ap$aristas & r_adu_ap$mismo == r_adu_ap$aristas) "" else " en su mayoría"}, con correlaciones entre \Sexpr{f2(min(r_est_ap$min_mismo, r_adu_ap$min_mismo))} y \Sexpr{f2(max(r_est_ap$max_mismo, r_adu_ap$max_mismo))}. Aceptar que les vaya bien a quienes tienen padres ricos y a quienes tienen contactos es, en ambos grupos, un mismo juicio.
+
+\subsection{Resumen y robustez}
+
+<<robustez, include=FALSE>>=
+semillas <- 1:50
+vecino_semillas <- function(d) {
+  v <- sapply(semillas, function(s) {
+    r <- ResIN(d, left_anchor = paste0(names(d)[1], "_--"), cor_method = "polychoric",
+               plot_ggplot = FALSE, seed = s)
+    resumir(r, d)$vecino
+  })
+  c(min(v), max(v))
+}
+rob_est <- c(vecino_semillas(est_percepcion_meritocracia), vecino_semillas(est_percepcion_privilegio),
+             vecino_semillas(est_preferencia_meritocratica), vecino_semillas(est_aceptacion_privilegio))
+rob_adu <- c(vecino_semillas(adu_percepcion_meritocracia), vecino_semillas(adu_percepcion_privilegio),
+             vecino_semillas(adu_preferencia_meritocratica), vecino_semillas(adu_aceptacion_privilegio))
+rob <- rbind(matrix(rob_est, ncol = 2, byrow = TRUE), matrix(rob_adu, ncol = 2, byrow = TRUE))
+estable <- all(rob[, 1] == rob[, 2])
+lista <- function(x) paste0(paste(x[-length(x)], collapse = ", "), " y ", x[length(x)])
+texto_rob <- if (estable) {
+  paste0("Ese número no cambia en ninguna: es ", lista(rob[1:4, 1]), " en los cuatro factores de los estudiantes, y ",
+         lista(rob[5:8, 1]), " en los de los adultos, igual que con la semilla 22")
+} else {
+  paste0("Ese número varía entre ",
+         min(rob[, 1]), " y ", max(rob[, 2]), " según la red")
+}
+@
+
+<<tabla-resumen, echo=FALSE, results="asis">>=
+fila <- function(factor, muestra, r) tibble(Factor = factor, Muestra = muestra,
+  `Conexiones mismo nivel` = paste0(r$mismo, " de ", r$aristas),
+  `Vecino mismo nivel` = paste0(r$vecino, " de 4"))
+resumen <- bind_rows(
+  fila("Percepción de meritocracia", "Estudiantes", r_est_pm), fila("", "Adultos", r_adu_pm),
+  fila("Percepción de privilegio", "Estudiantes", r_est_pp), fila("", "Adultos", r_adu_pp),
+  fila("Preferencia meritocrática", "Estudiantes", r_est_prm), fila("", "Adultos", r_adu_prm),
+  fila("Aceptación del privilegio", "Estudiantes", r_est_ap), fila("", "Adultos", r_adu_ap))
+knitr::kable(resumen, format = "latex", booktabs = TRUE, escape = FALSE,
+             align = c("l", "l", "r", "r"), linesep = rep(c("", "\\addlinespace"), 4),
+             caption = "Medidas de cercanía en las redes ResIN", label = "resumen") |>
+  sub(pattern = "\\centering", replacement = "\\centering\\small", fixed = TRUE) |>
+  cat()
+@
+
+La Tabla~\ref{tab:resumen} reúne dos de esas lecturas. No son estadísticos que entregue ResIN, sino medidas descriptivas calculadas a partir de sus resultados. \emph{Conexiones mismo nivel} cuenta, en \texttt{ResIN\_edgelist}, las conexiones que unen el mismo nivel en ambos ítems; solo depende de las correlaciones. \emph{Vecino mismo nivel} usa las coordenadas de \texttt{ResIN\_nodeframe} y cuenta las respuestas del primer ítem cuyo nodo más cercano del segundo ítem es el del mismo nivel. La preferencia meritocrática de los estudiantes es el único caso en que las respuestas equivalentes no quedan juntas.
+
+Las conexiones y su grosor dependen solo de las correlaciones, de modo que son iguales en cualquier computador. La posición de los nodos, en cambio, depende del punto de partida al azar y de la versión de \texttt{igraph}. Para comprobar que la lectura de cercanía no depende de eso, cada red se reestimó con \Sexpr{length(semillas)} semillas y se contó cuántas respuestas tienen como vecino más cercano el mismo nivel. \Sexpr{texto_rob}.
+
+\section{Esfuerzo y talento: patrones de respuesta}
+
+Los dos factores que combinan esfuerzo y talento se presentan a continuación con sus patrones de respuesta, es decir, la combinación de respuestas que cada persona dio a los dos ítems. Primero se cuentan los patrones y se ordenan del más al menos frecuente:
+
+<<patrones>>=
+patrones_est_percepcion <- est_percepcion_meritocracia %>%
+  count(Esfuerzo, Talento) %>%
+  mutate(porcentaje = 100 * n / sum(n)) %>%
+  arrange(desc(n))
+
+patrones_adu_percepcion <- adu_percepcion_meritocracia %>%
+  count(Esfuerzo, Talento) %>%
+  mutate(porcentaje = 100 * n / sum(n)) %>%
+  arrange(desc(n))
+
+patrones_est_preferencia <- est_preferencia_meritocratica %>%
+  count(Esfuerzo, Talento) %>%
+  mutate(porcentaje = 100 * n / sum(n)) %>%
+  arrange(desc(n))
+
+patrones_adu_preferencia <- adu_preferencia_meritocratica %>%
+  count(Esfuerzo, Talento) %>%
+  mutate(porcentaje = 100 * n / sum(n)) %>%
+  arrange(desc(n))
+@
+
+Cada página siguiente muestra las redes de un factor y, debajo, los ocho patrones más comunes de cada muestra.
+
+<<tabla-patrones-funcion, include=FALSE>>=
+n_patrones <- 8
+signo <- function(x) c("--" = "$--$", "-" = "$-$", "+" = "$+$", "++" = "$++$")[x]
+cobertura <- function(p) f1(sum(head(p$porcentaje, n_patrones)))
+tabla_patrones <- function(p_est, p_adu, titulo, etiqueta) {
+  e <- head(p_est, n_patrones); a <- head(p_adu, n_patrones)
+  formato <- function(p) paste0("Esfuerzo ", signo(as.character(p$Esfuerzo)),
+                                " / Talento ", signo(as.character(p$Talento)))
+  tabla <- tibble(nro = seq_len(n_patrones),
+                  pe = formato(e), ne = miles(e$n), ce = paste0(f1(e$porcentaje), " \\%"),
+                  pa = formato(a), na = miles(a$n), ca = paste0(f1(a$porcentaje), " \\%"))
+  nota <- paste0("\\end{tabular}\\par\\smallskip\\begin{minipage}{0.95\\linewidth}\\footnotesize Nota: \\% = porcentaje sobre quienes respondieron ambos ítems (",
+                 miles(sum(p_est$n)), " estudiantes y ", miles(sum(p_adu$n)), " adultos). Los ", n_patrones,
+                 " patrones más comunes reúnen el ", cobertura(p_est), " \\% de los estudiantes y el ",
+                 cobertura(p_adu), " \\% de los adultos.\\end{minipage}")
+  knitr::kable(tabla, format = "latex", booktabs = TRUE, escape = FALSE,
+               align = c("r", "l", "r", "r", "l", "r", "r"), linesep = "",
+               col.names = c("N.º", "Patrón", "n", "\\%", "Patrón", "n", "\\%"),
+               caption = titulo, label = etiqueta) |>
+    sub(pattern = "\\toprule", replacement = "\\toprule\n & \\multicolumn{3}{c}{Estudiantes} & \\multicolumn{3}{c}{Adultos}\\\\\n\\cmidrule(lr){2-4}\\cmidrule(lr){5-7}", fixed = TRUE) |>
+    sub(pattern = "\\centering", replacement = "\\centering\\small", fixed = TRUE) |>
+    sub(pattern = "\\end{tabular}", replacement = nota, fixed = TRUE) |>
+    cat()
+}
+# Porcentaje que valora más el esfuerzo que el talento (nivel de Esfuerzo > nivel de Talento)
+esfuerzo_sobre_talento <- function(d) f1(100 * mean(as.integer(d$Esfuerzo) > as.integer(d$Talento)))
+lugar <- function(p, e, t) which(p$Esfuerzo == e & p$Talento == t)
+ordinal <- c("primer", "segundo", "tercer", "cuarto", "quinto", "sexto", "séptimo", "octavo")
+@
+
+\newpage
+\subsection{Percepción de meritocracia}
+
+<<figura-patrones-percepcion, echo=FALSE, fig.width=14, fig.height=6.4, out.width="\\linewidth", fig.align="center", fig.cap="Redes ResIN de la percepción de meritocracia en estudiantes (EDUMER, ola 2) y adultos (EDUMERCO).">>=
+dos_redes(red_est_percepcion_meritocracia, nrow(est_percepcion_meritocracia),
+          red_adu_percepcion_meritocracia, nrow(adu_percepcion_meritocracia))
+@
+
+<<tabla-patrones-percepcion, echo=FALSE, results="asis">>=
+tabla_patrones(patrones_est_percepcion, patrones_adu_percepcion,
+               "Patrones de respuesta más comunes en la percepción de meritocracia", "patrones-pm")
+@
+
+\textbf{Interpretación.} En ambas muestras, los patrones más comunes repiten el nivel en los dos ítems: el \Sexpr{mismo_nivel(est_percepcion_meritocracia)} \% de los estudiantes y el \Sexpr{mismo_nivel(adu_percepcion_meritocracia)} \% de los adultos elige el mismo nivel en ambos. La diferencia está en el lado de la escala: el patrón más común es ``Esfuerzo \Sexpr{signo(as.character(patrones_est_percepcion$Esfuerzo[1]))} / Talento \Sexpr{signo(as.character(patrones_est_percepcion$Talento[1]))}'' en los estudiantes y ``Esfuerzo \Sexpr{signo(as.character(patrones_adu_percepcion$Esfuerzo[1]))} / Talento \Sexpr{signo(as.character(patrones_adu_percepcion$Talento[1]))}'' en los adultos.
+
+\newpage
+\subsection{Preferencia meritocrática}
+
+<<figura-patrones-preferencia, echo=FALSE, fig.width=14, fig.height=6.4, out.width="\\linewidth", fig.align="center", fig.cap="Redes ResIN de la preferencia meritocrática en estudiantes (EDUMER, ola 2) y adultos (EDUMERCO).">>=
+dos_redes(red_est_preferencia_meritocratica, nrow(est_preferencia_meritocratica),
+          red_adu_preferencia_meritocratica, nrow(adu_preferencia_meritocratica))
+@
+
+<<tabla-patrones-preferencia, echo=FALSE, results="asis">>=
+tabla_patrones(patrones_est_preferencia, patrones_adu_preferencia,
+               "Patrones de respuesta más comunes en la preferencia meritocrática", "patrones-prm")
+@
+
+\textbf{Interpretación.} Entre los estudiantes, ``Esfuerzo $++$ / Talento $++$'' aparece recién en el \Sexpr{ordinal[lugar(patrones_est_preferencia, "++", "++")]} lugar, y el \Sexpr{esfuerzo_sobre_talento(est_preferencia_meritocratica)} \% da al esfuerzo un nivel de acuerdo mayor que al talento. Entre los adultos, ese patrón \Sexpr{if (lugar(patrones_adu_preferencia, "++", "++") == 1) "es el más común" else paste("ocupa el", ordinal[lugar(patrones_adu_preferencia, "++", "++")], "lugar")}, y la proporción que pone el esfuerzo por sobre el talento baja al \Sexpr{esfuerzo_sobre_talento(adu_preferencia_meritocratica)} \%. La tabla muestra con números lo que la red resume: los estudiantes separan el esfuerzo del talento más que los adultos.
+
+\end{document}

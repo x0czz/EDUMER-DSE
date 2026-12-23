@@ -1,0 +1,37 @@
+library(tidyverse)
+options(scipen = 999)
+
+install.packages("ResIN")
+library(ResIN)
+
+load("input/db_proc_students_w02.RData")
+rm(list = ls())
+
+data <- db_students_w02
+colnames(data)
+
+set <- data %>%
+  select(esfuerzo = p1_1_o2, talento = p1_2_o2) %>%
+  filter(!esfuerzo %in% c(88, 99, NA), !talento %in% c(88, 99, NA)) %>%
+  mutate(
+    esfuerzo = factor(as.numeric(esfuerzo), levels = 1:4,
+                      labels = c("Esfuerzo --", "Esfuerzo -", "Esfuerzo +", "Esfuerzo ++")),
+    talento = factor(as.numeric(talento), levels = 1:4,
+                     labels = c("Talento --", "Talento -", "Talento +", "Talento ++"))
+  )
+str(set)
+table(set$esfuerzo)
+
+
+
+
+library(ResIN)
+res <- ResIN::(items,                      
+             left_anchor = "esfuerzo --",   
+             seed = 22)    
+
+
+getNamespaceExports("ResIN")
+
+
+install.packages(c("rlang", "ResIN"))
